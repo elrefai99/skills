@@ -327,7 +327,8 @@
      "mssql.connectionGroups": [
           {
                "name": "ROOT",
-               "id": "D9ECB79B-25C6-4BD1-9C28-D192BE1B0310"
+               "id": "D9ECB79B-25C6-4BD1-9C28-D192BE1B0310",
+               "parentId": "ROOT"
           }
      ],
      "mssql.connections": [],
