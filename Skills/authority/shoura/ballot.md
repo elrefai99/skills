@@ -1,0 +1,24 @@
+# Ballot format
+
+Write to `<run>/shoura/round-<n>/<role>.md`. `<role>` is one of `architecture`, `code-quality`, `security`, `feasibility`. Field names are matched at the start of a line. Do not use the `|` character inside objection text.
+
+```
+ROLE: security
+ROUND: 1
+PLAN_SHA256: <hash given by the Manager>
+DECISION: APPROVE | REQUEST_REVISION | REJECT
+JUSTIFICATION: why, in your domain only
+EVIDENCE_CLASSIFICATION: VERIFIED_FACT | UNVERIFIED_ASSUMPTION | TECHNICAL_OPINION | RECOMMENDATION | RISK
+EVIDENCE_REF: <file#heading>
+EVIDENCE_QUOTE: "<exact excerpt, copied verbatim from that file>"
+OBJECTION: SEC-1 | critical | security | open | <specific problem> | resolve_when: <observable condition that closes it>
+OBJECTION: SEC-2 | minor | other | resolved | <problem from earlier round> | resolve_when: <what closed it>
+```
+
+Rules
+- Objection fields: `ID | severity (critical, major, minor) | type (security, data-loss, other) | status (open, resolved) | text | resolve_when: ...`.
+- ID must start with your prefix: `ARCH-`, `CODE-`, `SEC-`, `FEAS-`.
+- `APPROVE` may carry only open `minor` objections.
+- `REQUEST_REVISION` and `REJECT` need at least one open objection with `resolve_when`.
+- In a re-review, restate every earlier objection of yours as `open` or `resolved`.
+- `critical` is for exploitable security problems, unrecoverable data loss, or a plan that cannot work. Do not inflate severity.

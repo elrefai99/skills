@@ -1,0 +1,52 @@
+# Shoura Protocol
+
+Shoura is the review and oversight side. It runs **before** execution. It does not reopen the idea from scratch and it does not write code. It is a mandatory gate, not an advisory opinion.
+
+## Members (four, fixed)
+
+| Reviewer | Owns | Charter | Objection prefix |
+|---|---|---|---|
+| Architecture Reviewer | architecture, design, fit with the project | `agents/authority-shoura-architecture.md` | `ARCH-` |
+| Code Quality Reviewer | code quality, maintainability, testability | `agents/authority-shoura-code-quality.md` | `CODE-` |
+| Security Reviewer | vulnerabilities, permissions, data protection | `agents/authority-shoura-security.md` | `SEC-` |
+| Feasibility Reviewer | can it be done, step order, rollback | `agents/authority-shoura-feasibility.md` | `FEAS-` |
+
+Callers cannot add, remove or reweight members.
+
+## Review round
+
+1. Compute the plan hash: `A hash <plan>`.
+2. Spawn all four in parallel, **each in isolation**. A reviewer receives: the plan path, the repo, its charter, the ballot format (`shoura/ballot.md`), its ballot path `<run>/shoura/round-<n>/<role>.md`. In a re-review it also receives its own previous objections and the list of changed plan sections. It never receives another reviewer's ballot or reasoning.
+3. As each ballot lands, seal it: `A seal <run> <ballot>`. Seal all four **before reading any**. Seals are immutable.
+4. Confirm reviewers changed nothing but their ballot: `A scope <run> --only .authority/ --cwd <repo>`.
+5. Tally: `A tally <run> --round <n> --plan <plan>`. Tallies come from the sealed ballot files, never from paraphrased replies. A missing or malformed ballot is `INCOMPLETE`, never an approval: retry that reviewer once, then escalate to the President with the failure recorded.
+
+## Voting
+
+- Decisions: `APPROVE`, `REQUEST_REVISION`, `REJECT`. Only `APPROVE` counts. **4 of 4 required.**
+- An open **critical** objection, or an open major security or data-loss objection, blocks approval even if all four voted APPROVE. (The script reports `BLOCKED_OPEN_CRITICAL`.)
+- `REQUEST_REVISION`: the plan and the open objections go back to the planning side (Congress; the President if Congress is absent). A new plan version means a new hash, then re-review.
+- `REJECT`: stop. No execution, no revision path, unless the President records a Presidential Override.
+
+## Anti-deadlock rules (one reviewer cannot hold the process hostage)
+
+4/4 stays, so objections are made accountable instead:
+1. An objection must be **specific**, cite **evidence** (`EVIDENCE_REF` plus an exact `EVIDENCE_QUOTE` the script checks), carry a severity and type, and state `resolve_when:` an observable condition that would close it. No `resolve_when` means it is non-actionable and the ballot is invalid.
+2. `REQUEST_REVISION` or `REJECT` without at least one open, actionable objection is invalid.
+3. After a revision the reviewer must **restate each of its objections as `resolved` or `open`**. An objection that is absent from the next ballot counts as still open.
+4. A resolved objection cannot be re-raised unchanged. Raise a new ID with new evidence.
+5. If the same objection stays open for **3 consecutive rounds**, the tally reports a deadlock and the Manager escalates to the President with both positions. The President decides: amend the plan, record an override, or cancel. Never keep looping.
+
+## Revision loop (Shoura -> Congress, never Shoura -> Authority)
+
+Shoura never talks to the execution team. Revision always goes back to the plan's author. Each revised plan must include a disposition for every objection (resolved, or refused with reasons). An unchanged resubmission is invalid. Re-review is **stricter than reuse**: a plan change voids every earlier approval (new hash), but reviewers re-run in cheap RE-REVIEW mode, reading only the changed sections plus their own open objections. The Security Reviewer always re-reviews fully.
+
+## Presidential Override
+
+Only the President can override a `REJECT`, a deadlock, or a block. The Manager records the President's **verbatim words**:
+`A override <run> --plan <plan> --statement "<exact words>"`
+The override is bound to the current plan hash and is visible in the ledger and the G1 report. It does not make any objection disappear: the summary lists every overridden objection as accepted risk. Critical security and data-loss objections can only ever be passed this way.
+
+## Honest limits
+
+Ballots are **untrusted inputs**. Role names and files do not authenticate a voter, and the host gives no verified agent identity. Seals and the hash-chained ledger make later tampering detectable, not impossible, and cannot prove who wrote a ballot. The President should skim the ballots at G1. Evidence quotes are checked verbatim, not semantically.
