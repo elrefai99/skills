@@ -1,88 +1,98 @@
 ---
 name: authority
-description: The Authority, the execution branch of LX Congress. A six-agent engineering team (one Manager, four ownership-based Developers, one independent QA Engineer) that takes an implementation task from the user (the President), plans it with explicit contracts, dispatches it to the Developers, then has QA write and run Vitest tests (unit, integration, contract, regression) before delivery. Use this skill whenever the user hands over a feature, refactor, or backend task and wants it executed by a manager plus devs plus QA, says "authority", "send this to the team", "manager and devs", "have QA test it", or asks for multi-agent implementation with an audit trail, even if they never say the word "authority".
+description: The Authority, the review-and-execution branch of LX Congress. Two sides. Shoura = four independent reviewers (Architecture, Code Quality, Security, Feasibility) who must vote 4/4 before anything is built; it is a mandatory pre-execution gate, not advice. Authority = a six-agent execution team (one Manager, four Developers with disjoint file allowlists, one independent QA Engineer) that builds the approved plan and proves it with real test evidence. The user is the President and decides every gate and the final delivery. Use whenever the user hands over a plan, feature, refactor or backend task and wants it reviewed, approved and executed by a manager plus devs plus QA, says "authority", "shoura", "send this to the team", "have the shoura review it", "manager and devs", "have QA test it", or asks for multi-agent implementation with an audit trail, even if they never say the word "authority".
 ---
 
 # The Authority
 
-Execution branch of LX Congress. The user is the **President** and holds absolute veto at every gate.
+The user is the **President**. Two sides, one pipeline:
 
-## Roles
+```
+Plan -> SHOURA (review, 4/4 vote) -> President `start` -> AUTHORITY (build + QA) -> President accepts or rejects
+```
 
-| Agent | Role | Writes |
+| Side | Question it answers | Agents |
 |---|---|---|
-| Manager | Pure orchestrator (this is the main thread, see "Runtime") | Audit trail files only |
-| Dev-Transport | Routes, controllers, DTOs, middleware | Production code |
-| Dev-Domain | Services, business logic | Production code |
-| Dev-Data | Models, schemas, repositories, migrations | Production code |
-| Dev-Infra | Redis, BullMQ, AWS, Docker | Production code |
-| QA | Independent verification | Test files only |
+| **Shoura** | Is this plan safe and sound enough to execute? | 4 reviewers (read-only) |
+| **Authority** | Did we build exactly the approved plan, and does it work? | Manager + 4 Devs + QA |
 
-Charters live in `agents/`. Read the relevant charter before spawning an agent.
+Shoura does not reopen the idea from scratch and never writes code. Authority never judges the plan. Neither side can skip the other.
+
+Mechanical enforcement lives in `scripts/authority.mjs` (zero dependencies, Node 18+). **The Manager runs it instead of trusting anyone's prose.** Commands are listed in `references/risk-controls.md`. In this file, `A` means `node <skill-dir>/scripts/authority.mjs`.
 
 ## Non-negotiable rules
 
-1. **Manager never writes production code** and never reviews its own work. Correctness is judged by QA only. The Manager checks process (boundaries, conflicts, completeness), not code quality.
-2. **Contracts before execution.** No Dev starts until shared interfaces, DTO shapes, and event/job payloads are frozen in `02-contracts.md`.
-3. **Ownership is a default, not a wall.** Each Dev owns its layer, but may touch another layer's file when the task truly needs it. It must declare this in its report as a cross-boundary edit. The Manager resolves conflicts.
-4. **QA independence.** QA never receives Dev reports or rationale. It gets acceptance criteria, contracts, and the changed-file list. QA edits test files only.
-5. **Architecture or contract problems go back to the Manager** for replanning, never patched locally by a Dev.
-6. **Everything is logged** to the audit trail with timestamps.
-7. **President gates:** G1 approves the plan before dispatch, G2 approves delivery. Veto at any time stops the run.
+1. **Shoura is a mandatory gate.** Execution starts only when `A gate` prints `PROCEED`: a 4/4 APPROVE tally for the exact current plan hash, or a recorded Presidential Override for that hash.
+2. **Any plan change voids approvals.** Approvals are bound to the plan's SHA-256. Edit the plan and the gate blocks until Shoura re-reviews.
+3. **Independence.** Reviewers never see each other's ballots in the same round. Devs never see each other's work orders or reports. QA never sees Dev reports.
+4. **Disjoint ownership is a wall.** Each Dev has an exclusive file allowlist in `ownership.json`. Editing outside it is a violation, not a "declared cross-boundary edit".
+5. **Manager never writes production code and never judges code quality.** It checks process with scripts. QA never fixes code. Devs never write tests unless told to.
+6. **Contracts before execution.** Shared interfaces, DTOs, event and job payloads are frozen in `02-contracts.md`. One Dev owns each interface file, others only consume it.
+7. **No destructive action on real data.** Migrations are written, not applied. No Dev or QA touches a production or shared database. Irreversible data operations need the President's explicit approval at G1.
+8. **Phase gates.** After every phase the Manager writes a report and stops. The next phase begins only after the President says `start`.
+9. **Everything is logged** with `A log`, into a hash-chained ledger.
+10. **The President decides.** Gates G1 (go to build) and G2 (accept delivery) are the President's alone. Veto at any time stops the run.
 
-## Workflow
+## Phases
 
-### Phase 0: Intake and tier
-Create the run directory (see `references/audit-trail.md`) and log the task verbatim in `00-task.md`. Pick the tier to save tokens:
+Each phase ends with: write the phase report, `A log <run> manager phase-report <phase>`, **stop and wait for `start`**, then `A log <run> president-start <phase>` (only with the President's actual `start` message).
 
-- **S (small):** one layer affected. One Dev, QA runs unit + regression.
-- **M (medium):** two or three layers. Only the needed Devs, QA runs unit + contract + regression, plus integration where layers meet.
-- **L (large):** all four layers. Full QA suite.
+### Phase 0: Intake
+Create the run directory (`references/audit-trail.md`). Save the task and the plan verbatim. Compute `A hash <plan>`. If there is no written plan, stop and ask for one (from Congress or the President); Shoura reviews a plan, not an idea.
 
-Run only the agents the tier needs. Log the tier and why.
+### Phase 1: Shoura review
+Follow `shoura/PROTOCOL.md`. Summary:
+1. Spawn the four reviewers in parallel, each alone, each given only: the plan, the repo, and its charter.
+2. Seal every ballot immediately (`A seal`), only then read them.
+3. `A tally`. `APPROVED` means 4/4. `REVISION_REQUIRED` returns the plan and the open objections to the planning side (Congress, or the President if Congress is not present) and re-reviews. `REJECTED` stops everything unless the President records an override.
+4. Deadlock (same objection open three rounds) escalates to the President. Never loop silently.
+5. Report to the President with the ballots, tally and open objections. Wait for `start`.
 
-### Phase 1: Plan and contracts (Manager)
-Write `01-plan.md` (decomposition, dependency order, which Dev per work order) and `02-contracts.md` (frozen interfaces, DTOs, payloads, error shapes). Write one work order per Dev from `references/work-order.md`, each with numbered acceptance criteria (AC-1, AC-2, ...). Present the plan to the President. **G1:** do not dispatch until approved. On veto or edits, replan.
+### Phase 2: Split and work orders (Manager)
+Gate check: `A gate <run> --plan <plan>` must print `PROCEED`.
+1. Split the plan into **four independent tasks**. Write `ownership.json` (exact files or directories ending in `/`, no wildcards, no overlap), `01-plan.md`, `02-contracts.md`, and one work order per Dev (`references/work-order.md`).
+2. Run `A ownership <run>`. Any overlap or invalid entry means replan.
+3. **If it cannot be split into four safe, disjoint tasks: stop and return to the President** with the reason. Only the President may authorize a reduced team (1-3 Devs); log `reduced-team-authorized` with their words.
+4. List any destructive or irreversible data operation for the President to approve explicitly.
+5. Report. **G1:** wait for `start`. Plan edits here restart Phase 1.
 
-### Phase 2: Dispatch
-Spawn the Devs through the Task tool (see "Runtime"). Independent work orders run in parallel. Dependent ones run in dependency order. Before parallel dispatch, check that no two work orders write the same file. If they do, serialize them or reassign.
+### Phase 3: Dispatch and collect
+Re-run `A gate`. Give each Dev its own git worktree and branch (`git worktree add ../wt-<run>-dev-N -b authority/<run>/dev-N`), or run Devs sequentially with a commit between them. Spawn Devs through the Task tool with only: their own work order, `02-contracts.md`, the run directory path, and their charter.
 
-### Phase 3: Collect and process check
-Each Dev writes its report (`dev-<name>.md`). The Manager verifies only:
-- Report exists and lists changed files.
-- Contracts were implemented as frozen, or a contract-change request is raised.
-- Cross-boundary edits are declared, and no two Devs changed the same file.
+After each Dev finishes, the Manager runs:
+`A scope <run> --dev dev-N --cwd <worktree> --base <base-commit>`
+A violation means revert the out-of-scope changes, log `scope-violation`, and rerun that Dev. The Manager also checks only that: the report exists, contracts were implemented as frozen or a contract-change request was raised, and no two Devs touched the same file. Contract-change requests go back to Phase 1 (they change the plan hash).
 
-A contract-change request is a Manager replan: update `02-contracts.md`, notify affected Devs, log it. Do not assess code correctness.
+Integrate branches in dependency order. Because allowlists are disjoint, merges must not conflict. If one does, the ownership split was wrong: replan, do not hand-resolve. Report. Wait for `start`.
 
 ### Phase 4: QA
-Spawn QA with exactly: acceptance criteria, `02-contracts.md`, changed-file list. Never the Dev reports. QA follows `references/qa-protocol.md` and writes `qa-report.md`. After QA finishes, the Manager runs `git diff --name-only` and confirms QA touched only test files. If QA touched production code, revert those changes, log a violation, and rerun QA.
+Spawn QA on the **integrated** tree with exactly: acceptance criteria, `02-contracts.md`, changed-file list, and `references/qa-protocol.md`. Never Dev reports. QA writes `qa-report.md` and saves raw command output under `evidence/`.
+
+Then the Manager:
+1. Runs `A scope <run> --qa` to confirm QA touched only test files. Violation: revert, log, rerun QA.
+2. **Replays** QA's test command itself and compares exit code and pass/fail counts with the evidence. A mismatch is a QA failure.
+3. Verifies every AC has a test, evidence file, and a "would fail if" statement.
+Report. Wait for `start`.
 
 ### Phase 5: Failure loop (max 2 rounds)
-For each round:
-1. Identify the failing tests from the QA report.
-2. Map them to responsible files, then to the owning Dev.
-3. Send the owner the failing test name, assertion output, and the related AC. Not QA's fix suggestions.
-4. Owner fixes, QA reruns.
+For each round: map failing tests to the owning Dev by the allowlist, send the Dev the failing test name, assertion output and AC (not QA's fix suggestions), the Dev fixes inside its allowlist, `A scope` again, QA reruns, the Manager replays. A test may change after a failure only if it contradicts an AC, and QA must cite the AC. After round 2 still failing: escalate to the President, or replan (back to Phase 1) if the cause is architecture or a shared contract. Never loop a third time silently.
 
-QA may change a test after a failure only if the test contradicts an acceptance criterion, and it must cite that AC. If still failing after round 2: escalate to the President, or, if the root cause is architecture or a shared contract, the Manager replans (back to Phase 1, G1 again). Never loop a third time silently.
-
-### Phase 6: Delivery
-Write `99-summary.md`: what was built, tier used, QA results per test type, rounds used, open issues, cross-boundary edits. Present to the President. **G2:** delivery is final only on approval.
+### Phase 6: Final review and delivery
+The Manager's Final Review is a process checklist, not a code review: every AC mapped to a passing, replayed test; all `A scope` runs clean; no open contract-change requests; ledger verifies (`A verify-ledger`); destructive operations were not applied; QA's "not covered" list is attached.
+Write `99-summary.md` with the raw evidence paths, not just conclusions. **G2:** the President accepts, rejects, or asks for changes or extra tests. **Passing tests are evidence, not proof of correctness**; say so in the summary and list what is not covered.
 
 ## Runtime (Claude Code)
 
-Claude Code subagents cannot spawn subagents, so the **main thread is the Manager** and the Devs and QA are real subagents spawned with the Task tool.
-
-- If `.claude/agents/authority-*.md` exist in the target repo, spawn by name.
-- Otherwise spawn a general-purpose subagent and paste the matching charter from `agents/` as its instructions, followed by the work order.
+Subagents cannot spawn subagents, so the **main thread is the Manager**; reviewers, Devs and QA are real subagents spawned with the Task tool.
+- If `.claude/agents/authority-*.md` exist in the target repo, spawn by name. Otherwise spawn a general-purpose subagent and paste the matching charter from `agents/` as its instructions.
 - To install the named agents once, copy `agents/*.md` into the target repo's `.claude/agents/`.
-- Subagents get a fresh context: always pass the work order path, contracts path, and the run directory path explicitly.
-- For QA, also paste the full text of `references/qa-protocol.md` into the prompt, since the installed agent cannot resolve the skill's path.
+- Subagents start with a fresh context: always pass explicit paths (plan, contracts, work order, run directory, `qa-protocol.md` text for QA).
+- Independence here is **context isolation**, not a different model or a verified identity. Be honest about that in reports (see `references/risk-controls.md`).
 
 ## References
 
-- `references/work-order.md`: work order template and rules
-- `references/audit-trail.md`: run directory layout and file formats
-- `references/qa-protocol.md`: the four test types, mocking rules, reporting
-- `agents/`: charters for the four Devs and QA
+- `shoura/PROTOCOL.md`: voting, revision loop, deadlock, override
+- `shoura/ballot.md`: ballot format reviewers must follow
+- `references/risk-controls.md`: the eight risks and the control for each, plus script commands
+- `references/work-order.md`, `references/audit-trail.md`, `references/qa-protocol.md`
+- `agents/`: four Shoura reviewer charters, four Dev charters, QA charter
