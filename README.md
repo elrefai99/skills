@@ -1,10 +1,11 @@
-# use
+# skills
 
-A collection of setup guides, reusable GitHub Actions workflows, and configuration references for development tools.
+A collection of reusable agent skills, setup guides, GitHub Actions workflows, and configuration references for development tools.
 
 ## Contents
 
 - [terminal/ghostty.md](terminal/ghostty.md) — Complete guide to install and configure Ghostty terminal with Powerlevel10k, autosuggestions, syntax highlighting, and the Catppuccin theme. Covers macOS, Linux, and Windows.
+- [Skills/README.md](Skills/README.md) — Index of reusable skills for backend development and software architecture.
 
 ## Installation
 
