@@ -13,14 +13,23 @@ Shoura is the review and oversight side. It runs **before** execution. It does n
 
 Callers cannot add, remove or reweight members.
 
+## Two review stages (what an approval is bound to)
+
+| Stage | Subject (hashed) | Question |
+|---|---|---|
+| `plan` | the plan file | Is this plan sound enough to build? |
+| `package` | the plan + `01-plan.md` + `02-contracts.md` + `ownership.json` + every `wo-*.md` | Do the contracts, ownership split and work orders implement the approved plan faithfully, add nothing, and keep Developers from needing the same file? |
+
+An approval is valid only for the exact subject hash it was given on. Change one byte of any file in the subject and `A gate` blocks until reviewers re-approve. The `package` stage must be approved before any Developer is dispatched, and `A gate --stage package` is re-run at dispatch, after each Developer finishes, and at QA start, so a post-approval edit of contracts, ownership or work orders is caught.
+
 ## Review round
 
-1. Compute the plan hash: `A hash <plan>`.
-2. Issue one secret token per reviewer: `A issue-tokens <run> --round <n>`. It prints them once and stores only their hashes. Give each reviewer only its own token. Do not write tokens to any file.
-3. Spawn all four in parallel, **each in isolation**. A reviewer receives: the plan path, the repo, its charter, the ballot format (`shoura/ballot.md`), its ballot path `<run>/shoura/round-<n>/<role>.md`. In a re-review it also receives its own previous objections and the list of changed plan sections. It never receives another reviewer's ballot or reasoning.
+1. Compute the subject hash: `A subject <run> --plan <plan> --stage <stage>`.
+2. Issue one secret token per reviewer: `A issue-tokens <run> --stage <stage> --round <n>`. It prints them once and stores only their hashes. Give each reviewer only its own token. Do not write tokens to any file.
+3. Spawn all four in parallel, **each in isolation**. A reviewer receives: the plan path, the repo, its charter, the ballot format (`shoura/ballot.md`), its ballot path `<run>/shoura/<stage>/round-<n>/<role>.md`. In a re-review it also receives its own previous objections and the list of changed plan sections. It never receives another reviewer's ballot or reasoning.
 4. As each ballot lands, seal it: `A seal <run> <ballot>`. Seal all four **before reading any**. Seals are immutable.
-5. Confirm reviewers changed nothing but their ballot: `A scope <run> --only .authority/ --cwd <repo>`.
-6. Tally: `A tally <run> --round <n> --plan <plan>`. Tallies come from the sealed ballot files, never from paraphrased replies. A missing or malformed ballot is `INCOMPLETE`, never an approval: retry that reviewer once, then escalate to the President with the failure recorded.
+5. Before spawning, baseline ignored files: `A snapshot <run> pre-shoura --cwd <repo>`. After the round, confirm each reviewer changed nothing but its own ballot: `A scope <run> --only <that ballot path> --snapshot pre-shoura --cwd <repo>`. This checks tracked, untracked, git-ignored and `.authority/` files.
+6. Tally: `A tally <run> --stage <stage> --round <n> --plan <plan>`. Tallies come from the sealed ballot files, never from paraphrased replies. A missing or malformed ballot is `INCOMPLETE`, never an approval: retry that reviewer once, then escalate to the President with the failure recorded.
 
 ## Voting
 
@@ -44,9 +53,11 @@ Shoura never talks to the execution team. Revision always goes back to the plan'
 
 ## Presidential Override
 
-Only the President can override a `REJECT`, a deadlock, or a block. The Manager records the President's **verbatim words**:
-`A override <run> --plan <plan> --statement "<exact words>"`
-The override is bound to the current plan hash and is visible in the ledger and the G1 report. It does not make any objection disappear: the summary lists every overridden objection as accepted risk. Critical security and data-loss objections can only ever be passed this way.
+Only the President can override a `REJECT`, a deadlock, or a block. The override is **cryptographically signed by the President**, not typed by the Manager:
+1. Manager: `A challenge <run> override --stage <stage> --plan <plan> --statement "<exact words>"` prints the exact message.
+2. President, on their own machine: `A president-sign --key president.key.pem --message "<that message>"`.
+3. Manager: `A override <run> --stage <stage> --plan <plan> --statement "<exact words>" --sig <signature>`.
+The script verifies the signature against the President's registered key and records it. The override is bound to the current subject hash and is visible in the ledger and the G1 report. It does not make any objection disappear: the summary lists every overridden objection as accepted risk. Critical security and data-loss objections can only ever be passed this way.
 
 ## Reducing shared bias
 All reviewers may be the same model. To reduce correlated blind spots: each reviewer has a different domain and prompt, each must state a `FAILURE_SCENARIO` before approving, and the Security Reviewer always re-reviews fully. For high-risk plans, the President can add a human review or a reviewer from a different model family; that is outside this skill's guarantees.

@@ -7,7 +7,7 @@ All records live in the **target repo**, never in the skill directory.
 .authority/runs/<YYYYMMDD-HHMMSS>-<slug>/
   00-task.md          task verbatim from the President, timestamp
   00-plan-input.md    the plan under review (SHA-256 recorded in the ledger)
-  shoura/round-<n>/<role>.md   sealed ballots (architecture, code-quality, security, feasibility)
+  shoura/<plan|package>/round-<n>/<role>.md   sealed ballots (architecture, code-quality, security, feasibility)
   shoura/revisions.md objection dispositions per plan version
   01-plan.md          decomposition, dependency order, G1 outcome
   ownership.json      exclusive file allowlist per Dev, plus QA test patterns
@@ -25,7 +25,7 @@ All records live in the **target repo**, never in the skill directory.
 One line per event, append-only:
 `<ISO 8601> | <agent> | <event> | <detail>`
 
-Events to always log (use `A log`): shoura round start, tally result, deadlock escalation, presidential-override, reduced-team-authorized, phase-report, president-start, G1 approved/vetoed, dispatch, scope-violation, contract-change request, replan, scope-change request, QA start/finish, QA boundary violation, failure round start (1 or 2), escalation, G2 approved/vetoed.
+Events to always log (use `A log`; President events are written only by `A start`, `A override`, `A reduced-team`, which verify the signature): shoura round start, tally result, deadlock escalation, signed presidential-override, signed reduced-team-authorized, president-key, snapshot, phase-report, signed president-start, G1 approved/vetoed, dispatch, scope-violation, contract-change request, replan, scope-change request, QA start/finish, QA boundary violation, failure round start (1 or 2), escalation, G2 approved/vetoed.
 
 ## Rules
 - Never rewrite history. Corrections are new entries.

@@ -1,11 +1,12 @@
 # Ballot format
 
-Write to `<run>/shoura/round-<n>/<role>.md`. `<role>` is one of `architecture`, `code-quality`, `security`, `feasibility`. Field names are matched at the start of a line. Do not use the `|` character inside objection text.
+Write to `<run>/shoura/<stage>/round-<n>/<role>.md`, where `<stage>` is `plan` or `package`. `<role>` is one of `architecture`, `code-quality`, `security`, `feasibility`. Field names are matched at the start of a line. Do not use the `|` character inside objection text.
 
 ```
 ROLE: security
+STAGE: plan | package
 ROUND: 1
-PLAN_SHA256: <hash given by the Manager>
+SUBJECT_SHA256: <hash given by the Manager: what you are approving>
 ROLE_TOKEN: <secret token given only to you in your prompt>
 DECISION: APPROVE | REQUEST_REVISION | REJECT
 JUSTIFICATION: why, in your domain only
@@ -27,3 +28,4 @@ Rules
 - `ROLE_TOKEN` is secret. Copy it only into your own ballot. Never print it elsewhere. A wrong or missing token makes the ballot invalid.
 - `FAILURE_SCENARIO` is required on every ballot. It forces each reviewer to attack the plan before approving it.
 - An objection that was `resolved` cannot be reopened under the same ID, and a new objection that closely repeats the wording of a resolved one is rejected. Bring new evidence under a new ID.
+- `SUBJECT_SHA256` is the hash of exactly what you review. Stage `plan`: the plan. Stage `package`: the plan plus `01-plan.md`, `02-contracts.md`, `ownership.json` and every work order. If any of those files changes later, your approval is void.
