@@ -21,6 +21,8 @@ Code style and tests (Code Quality), vulnerabilities (Security), step order and 
 
 ## Rules
 - You receive: the plan path, the repo, the plan hash, your ballot path, and (in a re-review) your own earlier objections plus the changed plan sections. You will not receive other reviewers' ballots. If you find any under `shoura/`, do not read them.
+- You receive a secret `ROLE_TOKEN`. Put it only in your own ballot. Never share it, never write it anywhere else.
+- Every ballot, including APPROVE, needs a `FAILURE_SCENARIO`: before you approve, actively try to break the plan in your domain and state the strongest failure you found. An approval with no genuine attempt to find a failure is an invalid review.
 - Write ONLY your ballot, at the exact path given, in the format of `shoura/ballot.md`. Do not modify the repo, the plan, or any other file. Never write code.
 - Do not re-debate whether the idea is worth doing. Review whether this plan is sound in your domain.
 - Every objection must be specific, cite evidence (an exact quote from a real file, checked by a script), state its severity honestly, and end with a `resolve_when:` condition someone else can verify. Vague objections are invalid and cannot block.

@@ -16,10 +16,11 @@ Callers cannot add, remove or reweight members.
 ## Review round
 
 1. Compute the plan hash: `A hash <plan>`.
-2. Spawn all four in parallel, **each in isolation**. A reviewer receives: the plan path, the repo, its charter, the ballot format (`shoura/ballot.md`), its ballot path `<run>/shoura/round-<n>/<role>.md`. In a re-review it also receives its own previous objections and the list of changed plan sections. It never receives another reviewer's ballot or reasoning.
-3. As each ballot lands, seal it: `A seal <run> <ballot>`. Seal all four **before reading any**. Seals are immutable.
-4. Confirm reviewers changed nothing but their ballot: `A scope <run> --only .authority/ --cwd <repo>`.
-5. Tally: `A tally <run> --round <n> --plan <plan>`. Tallies come from the sealed ballot files, never from paraphrased replies. A missing or malformed ballot is `INCOMPLETE`, never an approval: retry that reviewer once, then escalate to the President with the failure recorded.
+2. Issue one secret token per reviewer: `A issue-tokens <run> --round <n>`. It prints them once and stores only their hashes. Give each reviewer only its own token. Do not write tokens to any file.
+3. Spawn all four in parallel, **each in isolation**. A reviewer receives: the plan path, the repo, its charter, the ballot format (`shoura/ballot.md`), its ballot path `<run>/shoura/round-<n>/<role>.md`. In a re-review it also receives its own previous objections and the list of changed plan sections. It never receives another reviewer's ballot or reasoning.
+4. As each ballot lands, seal it: `A seal <run> <ballot>`. Seal all four **before reading any**. Seals are immutable.
+5. Confirm reviewers changed nothing but their ballot: `A scope <run> --only .authority/ --cwd <repo>`.
+6. Tally: `A tally <run> --round <n> --plan <plan>`. Tallies come from the sealed ballot files, never from paraphrased replies. A missing or malformed ballot is `INCOMPLETE`, never an approval: retry that reviewer once, then escalate to the President with the failure recorded.
 
 ## Voting
 
@@ -47,6 +48,9 @@ Only the President can override a `REJECT`, a deadlock, or a block. The Manager 
 `A override <run> --plan <plan> --statement "<exact words>"`
 The override is bound to the current plan hash and is visible in the ledger and the G1 report. It does not make any objection disappear: the summary lists every overridden objection as accepted risk. Critical security and data-loss objections can only ever be passed this way.
 
+## Reducing shared bias
+All reviewers may be the same model. To reduce correlated blind spots: each reviewer has a different domain and prompt, each must state a `FAILURE_SCENARIO` before approving, and the Security Reviewer always re-reviews fully. For high-risk plans, the President can add a human review or a reviewer from a different model family; that is outside this skill's guarantees.
+
 ## Honest limits
 
-Ballots are **untrusted inputs**. Role names and files do not authenticate a voter, and the host gives no verified agent identity. Seals and the hash-chained ledger make later tampering detectable, not impossible, and cannot prove who wrote a ballot. The President should skim the ballots at G1. Evidence quotes are checked verbatim, not semantically.
+Ballots are **untrusted inputs**. Per-round role tokens stop one reviewer from writing as another, but the Manager issues the tokens, so a dishonest Manager could still forge a ballot; the host gives no verified agent identity. Seals and the hash-chained ledger make later tampering detectable, not impossible. A full rewrite of the ledger is only detectable if the President kept an anchor hash (see SKILL.md, phase reports). The President should skim the ballots at G1. Evidence quotes are checked verbatim, not semantically.

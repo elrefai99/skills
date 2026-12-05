@@ -35,13 +35,14 @@ Mechanical enforcement lives in `scripts/authority.mjs` (zero dependencies, Node
 
 ## Phases
 
-Each phase ends with: write the phase report, `A log <run> manager phase-report <phase>`, **stop and wait for `start`**, then `A log <run> president-start <phase>` (only with the President's actual `start` message).
+Each phase ends with: write the phase report, `A log <run> manager phase-report <phase>`, print `A head <run>` and **put that ledger head hash in the report**, then **stop and wait for `start`**, then `A log <run> president-start <phase>` (only with the President's actual `start` message). The President should save each head hash somewhere the agents cannot reach (a note, a commit on a remote). Later, `A verify-ledger <run> --anchor <hash>` (or `A gate ... --anchor <hash>`) fails if the ledger was truncated or fully rewritten.
 
 ### Phase 0: Intake
 Create the run directory (`references/audit-trail.md`). Save the task and the plan verbatim. Compute `A hash <plan>`. If there is no written plan, stop and ask for one (from Congress or the President); Shoura reviews a plan, not an idea.
 
 ### Phase 1: Shoura review
 Follow `shoura/PROTOCOL.md`. Summary:
+0. `A issue-tokens <run> --round <n>`: one secret token per reviewer, handed only to that reviewer.
 1. Spawn the four reviewers in parallel, each alone, each given only: the plan, the repo, and its charter.
 2. Seal every ballot immediately (`A seal`), only then read them.
 3. `A tally`. `APPROVED` means 4/4. `REVISION_REQUIRED` returns the plan and the open objections to the planning side (Congress, or the President if Congress is not present) and re-reviews. `REJECTED` stops everything unless the President records an override.
@@ -57,13 +58,13 @@ Gate check: `A gate <run> --plan <plan>` must print `PROCEED`.
 5. Report. **G1:** wait for `start`. Plan edits here restart Phase 1.
 
 ### Phase 3: Dispatch and collect
-Re-run `A gate`. Give each Dev its own git worktree and branch (`git worktree add ../wt-<run>-dev-N -b authority/<run>/dev-N`), or run Devs sequentially with a commit between them. Spawn Devs through the Task tool with only: their own work order, `02-contracts.md`, the run directory path, and their charter.
+Re-run `A gate`. **Run `A preflight`** and stop if it reports credentials or database URLs that are not local or test; better, run all agents inside a container or VM with no production credentials and no network route to production (the script is a heuristic, not a sandbox). Give each Dev its own git worktree and branch (`git worktree add ../wt-<run>-dev-N -b authority/<run>/dev-N`), or run Devs sequentially with a commit between them. Spawn Devs through the Task tool with only: their own work order, `02-contracts.md`, the run directory path, and their charter.
 
 After each Dev finishes, the Manager runs:
 `A scope <run> --dev dev-N --cwd <worktree> --base <base-commit>`
 A violation means revert the out-of-scope changes, log `scope-violation`, and rerun that Dev. The Manager also checks only that: the report exists, contracts were implemented as frozen or a contract-change request was raised, and no two Devs touched the same file. Contract-change requests go back to Phase 1 (they change the plan hash).
 
-Integrate branches in dependency order. Because allowlists are disjoint, merges must not conflict. If one does, the ownership split was wrong: replan, do not hand-resolve. Report. Wait for `start`.
+After integration run `A deps <run> --cwd <repo> --base <base-commit>`: any cross-Dev import not named in `02-contracts.md` is an undeclared dependency, so replan or add it to the contracts (a contract change returns to Shoura). Integrate branches in dependency order. Because allowlists are disjoint, merges must not conflict. If one does, the ownership split was wrong: replan, do not hand-resolve. Report. Wait for `start`.
 
 ### Phase 4: QA
 Spawn QA on the **integrated** tree with exactly: acceptance criteria, `02-contracts.md`, changed-file list, and `references/qa-protocol.md`. Never Dev reports. QA writes `qa-report.md` and saves raw command output under `evidence/`.
@@ -72,6 +73,7 @@ Then the Manager:
 1. Runs `A scope <run> --qa` to confirm QA touched only test files. Violation: revert, log, rerun QA.
 2. **Replays** QA's test command itself and compares exit code and pass/fail counts with the evidence. A mismatch is a QA failure.
 3. Verifies every AC has a test, evidence file, and a "would fail if" statement.
+4. If a mutation testing tool is installed (for example Stryker with the Vitest runner), asks QA to run it on the changed files and report the score; if not installed, the report says `mutation testing: not run`.
 Report. Wait for `start`.
 
 ### Phase 5: Failure loop (max 2 rounds)

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Authority enforcement helper. Zero dependencies. Node >= 18.
 // Deterministic checks the Manager runs instead of trusting prose:
-//   hash, log, seal, verify-ledger, ownership, scope, tally, override, gate, start-check
+//   hash, log, seal, head, verify-ledger, issue-tokens, ownership, scope, deps, preflight, tally, override, gate, start-check
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -49,13 +49,14 @@ function append(run, agent, event, detail, extra = {}) {
   fs.appendFileSync(path.join(run, 'events.md'), `${b.ts} | ${agent} | ${event} | ${detail}\n`);
   return b;
 }
-function verifyLedger(run) {
+function verifyLedger(run, anchor) {
   const l = readLedger(run);
   let prev = 'GENESIS';
   for (let i = 0; i < l.length; i++) {
     if (l[i].prev !== prev || sha(JSON.stringify(body(l[i]))) !== l[i].hash) return { ok: false, error: `ledger broken at entry ${i + 1}` };
     prev = l[i].hash;
   }
+  if (anchor && !l.some((x) => x.hash === anchor)) return { ok: false, error: 'anchor hash not found in ledger: the ledger was rewritten or truncated since the President recorded it' };
   for (const e of l.filter((x) => x.event === 'seal')) {
     const p = e.extra.path;
     if (!fs.existsSync(p)) return { ok: false, error: `sealed file missing: ${p}` };
@@ -97,12 +98,14 @@ function parseBallot(text) {
     return { id: parts[0], severity: (parts[1] || '').toLowerCase(), type: (parts[2] || '').toLowerCase(), status: (parts[3] || '').toLowerCase(), text: textParts.join(' | '), resolveWhen: rw };
   });
   return {
-    role: get('ROLE').toLowerCase(), round: Number(get('ROUND')), planSha: get('PLAN_SHA256').toLowerCase(),
+    role: get('ROLE').toLowerCase(), token: get('ROLE_TOKEN'), failure: get('FAILURE_SCENARIO'), round: Number(get('ROUND')), planSha: get('PLAN_SHA256').toLowerCase(),
     decision: get('DECISION').toUpperCase(), justification: get('JUSTIFICATION'),
     cls: get('EVIDENCE_CLASSIFICATION').toUpperCase(), ref: get('EVIDENCE_REF'),
     quote: get('EVIDENCE_QUOTE').replace(/^["“]|["”]$/g, ''), objections,
   };
 }
+const tok = (s) => new Set(s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 2));
+const jaccard = (a, b) => { const x = tok(a), y = tok(b); if (!x.size || !y.size) return 0; let i = 0; for (const w of x) if (y.has(w)) i++; return i / (x.size + y.size - i); };
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
 function resolveRef(ref, roots) {
@@ -111,12 +114,15 @@ function resolveRef(ref, roots) {
   return null;
 }
 
-function validateBallot(b, role, round, planSha, roots, sealed) {
+function validateBallot(b, role, round, planSha, roots, sealed, tokenHash) {
   const errs = [];
   if (b.role !== role) errs.push(`ROLE "${b.role}" does not match file name "${role}"`);
   if (b.round !== round) errs.push(`ROUND ${b.round} != ${round}`);
   if (b.planSha !== planSha) errs.push('STALE: PLAN_SHA256 does not match the current plan');
   if (!DECISIONS.includes(b.decision)) errs.push(`DECISION must be one of ${DECISIONS.join(', ')}`);
+  if (!tokenHash) errs.push('no role tokens were issued for this round (run issue-tokens before spawning reviewers)');
+  else if (!b.token || sha(b.token) !== tokenHash) errs.push('ROLE_TOKEN missing or wrong: ballot not written by the agent that was issued this role');
+  if (b.failure.length < 20) errs.push('FAILURE_SCENARIO missing: even an APPROVE must state the strongest way this plan could fail');
   if (!b.justification) errs.push('JUSTIFICATION missing');
   if (!CLASSES.includes(b.cls)) errs.push('EVIDENCE_CLASSIFICATION missing or invalid');
   if (!b.ref || !b.quote) errs.push('EVIDENCE_REF / EVIDENCE_QUOTE missing');
@@ -142,10 +148,11 @@ function tally(run, round, planFile, root) {
   const planSha = hashPath(planFile);
   const roots = [root, run, path.dirname(path.resolve(planFile))];
   const seals = new Map(readLedger(run).filter((e) => e.event === 'seal').map((e) => [path.resolve(e.extra.path), e.extra.sha256]));
-  const lv = verifyLedger(run);
+  const lv = verifyLedger(run, opt.anchor);
   if (!lv.ok) return { result: 'INCOMPLETE', reason: lv.error };
 
-  const byRole = {}, problems = {}, history = {}; // history[id] = {round: {status, severity, type}}
+  const tokenEv = readLedger(run).filter((e) => e.event === 'tokens-issued' && e.extra.round === round).pop();
+  const byRole = {}, problems = {}, history = {}, resolvedTexts = {}; // history[id] = {round: {status, severity, type}}
   for (let r = 1; r <= round; r++) {
     for (const role of Object.keys(ROLES)) {
       const f = path.resolve(run, 'shoura', `round-${r}`, `${role}.md`);
@@ -153,10 +160,21 @@ function tally(run, round, planFile, root) {
       const b = parseBallot(fs.readFileSync(f, 'utf8'));
       const sealed = seals.get(f) === hashPath(f);
       if (r === round) {
-        const errs = validateBallot(b, role, round, planSha, roots, sealed);
+        const errs = validateBallot(b, role, round, planSha, roots, sealed, tokenEv?.extra.hashes[role]);
+        for (const o of b.objections) {
+          const prior = history[o.id] && Object.entries(history[o.id]).filter(([k]) => Number(k) < r).map(([, v]) => v);
+          if (o.status === 'open' && prior?.some((p) => p.status === 'resolved')) errs.push(`objection ${o.id} was resolved earlier and cannot be reopened: raise a new ID with new evidence`);
+          if (o.status === 'open' && !history[o.id]) {
+            const dup = (resolvedTexts[role] || []).find((t) => jaccard(t, o.text) >= 0.7);
+            if (dup) errs.push(`objection ${o.id} re-raises a resolved objection (text similarity >= 0.7): "${dup.slice(0, 60)}"`);
+          }
+        }
         if (errs.length) problems[role] = errs; else byRole[role] = b;
       }
-      for (const o of b.objections) (history[o.id] ||= {})[r] = { status: o.status, severity: o.severity, type: o.type, text: o.text };
+      for (const o of b.objections) {
+        (history[o.id] ||= {})[r] = { status: o.status, severity: o.severity, type: o.type, text: o.text };
+        if (o.status === 'resolved') (resolvedTexts[role] ||= []).push(o.text);
+      }
     }
   }
   if (Object.keys(problems).length) return { result: 'INCOMPLETE', plan_sha256: planSha, problems, next: 'retry each failing reviewer once, then escalate to the President' };
@@ -198,7 +216,54 @@ switch (cmd) {
     console.log('sealed'); break;
   }
 
-  case 'verify-ledger': { const r = verifyLedger(a1); print(r); process.exit(r.ok ? 0 : 1); }
+  case 'head': { const l = readLedger(a1); console.log(l.length ? l[l.length - 1].hash : 'GENESIS'); break; }
+
+  case 'issue-tokens': { // prints tokens ONCE, never stores plaintext. Manager hands each to its reviewer only.
+    const round = Number(opt.round);
+    if (readLedger(a1).some((e) => e.event === 'tokens-issued' && e.extra.round === round)) die(`tokens already issued for round ${round}`);
+    const tokens = {}, hashes = {};
+    for (const r of Object.keys(ROLES)) { tokens[r] = crypto.randomBytes(16).toString('hex'); hashes[r] = sha(tokens[r]); }
+    append(a1, 'manager', 'tokens-issued', `round ${round}`, { round, hashes });
+    print(tokens); break;
+  }
+
+  case 'deps': { // deps <run> --cwd dir [--base ref]: cross-Dev imports must be named in 02-contracts.md
+    const o = loadOwnership(a1), cwd = opt.cwd || '.', base = opt.base || 'HEAD';
+    const contracts = fs.existsSync(path.join(a1, '02-contracts.md')) ? fs.readFileSync(path.join(a1, '02-contracts.md'), 'utf8') : '';
+    const owner = (f) => Object.entries(o.devs).find(([, d]) => d.allow.some((e) => matches(f, e)))?.[0];
+    const exts = ['', '.ts', '.tsx', '.js', '.mjs', '.json', '/index.ts', '/index.js'];
+    const edges = [], unlisted = [];
+    for (const f of changedFiles(cwd, base).filter((x) => /\.(ts|tsx|js|mjs|jsx)$/.test(x))) {
+      const me = owner(f); if (!me) continue;
+      const src = fs.readFileSync(path.join(cwd, f), 'utf8');
+      for (const m of src.matchAll(/(?:from\s+|import\(\s*|require\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+        const target = exts.map((x) => path.normalize(path.join(path.dirname(f), m[1] + x))).find((t) => fs.existsSync(path.join(cwd, t)) && fs.statSync(path.join(cwd, t)).isFile());
+        const them = target && owner(target);
+        if (them && them !== me) { const e = { from: f, owner: me, imports: target, ownedBy: them }; edges.push(e); if (!contracts.includes(target)) unlisted.push(e); }
+      }
+    }
+    print({ ok: !unlisted.length, cross_dev_edges: edges, unlisted_in_contracts: unlisted, note: 'heuristic: static relative imports in ts/js only; does not prove logical consistency' });
+    process.exit(unlisted.length ? 1 : 0);
+  }
+
+  case 'preflight': { // preflight [--cwd dir]: refuse to run if real-looking data credentials are reachable
+    const cwd = opt.cwd || '.', findings = [];
+    const local = /^(localhost|127\.\d+\.\d+\.\d+|::1|0\.0\.0\.0|host\.docker\.internal|[a-z0-9-]+)$/i; // bare names = compose services
+    const check = (src, k, v) => {
+      if (/^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN)$/.test(k) && v && !/^(test|local|dummy|fake)/i.test(v)) findings.push(`${src}: ${k} looks like a real AWS credential`);
+      if (/(DATABASE|DB|MONGO|REDIS|POSTGRES|MYSQL|PG).*(URL|URI|HOST|DSN)/i.test(k) && v) {
+        const h = (v.match(/@([^/:?]+)/) || v.match(/\/\/([^/:?]+)/) || [, v])[1];
+        if (!local.test(h) || /(prod|production|rds\.amazonaws|atlas|mongodb\.net|azure|supabase|neon\.tech)/i.test(v)) findings.push(`${src}: ${k} points to "${h}", not a local/test database`);
+      }
+    };
+    for (const [k, v] of Object.entries(process.env)) check('process.env', k, v);
+    for (const f of fs.readdirSync(cwd).filter((x) => /^\.env/.test(x) && !/example|sample|template/.test(x)))
+      for (const l of fs.readFileSync(path.join(cwd, f), 'utf8').split('\n')) { const m = l.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*['"]?([^'"#\s]*)/); if (m) check(f, m[1], m[2]); }
+    print({ ok: !findings.length, findings, note: 'heuristic only. It is NOT a sandbox: run agents in a container or VM with no production credentials and no route to production.' });
+    process.exit(findings.length ? 1 : 0);
+  }
+
+  case 'verify-ledger': { const r = verifyLedger(a1, opt.anchor); print(r); process.exit(r.ok ? 0 : 1); }
 
   case 'ownership': {
     const o = loadOwnership(a1), errs = [];
@@ -239,8 +304,8 @@ switch (cmd) {
     console.log('override recorded'); break;
   }
 
-  case 'gate': { // gate <run> --plan <file>
-    const lv = verifyLedger(a1);
+  case 'gate': { // gate <run> --plan <file> [--anchor <hash>]
+    const lv = verifyLedger(a1, opt.anchor);
     if (!lv.ok) { print({ gate: 'BLOCKED', reason: lv.error }); process.exit(1); }
     const sha256 = hashPath(opt.plan), l = readLedger(a1);
     const idx = l.map((e, i) => (e.event === 'tally' && e.extra.plan === sha256 ? i : -1)).filter((i) => i >= 0).pop();
@@ -256,5 +321,5 @@ switch (cmd) {
   }
 
   default:
-    die('usage: authority.mjs hash|log|seal|verify-ledger|ownership|scope|tally|override|gate|start-check ...');
+    die('usage: authority.mjs hash|log|seal|head|verify-ledger|issue-tokens|ownership|scope|deps|preflight|tally|override|gate|start-check ...');
 }

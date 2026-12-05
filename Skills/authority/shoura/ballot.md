@@ -6,8 +6,10 @@ Write to `<run>/shoura/round-<n>/<role>.md`. `<role>` is one of `architecture`, 
 ROLE: security
 ROUND: 1
 PLAN_SHA256: <hash given by the Manager>
+ROLE_TOKEN: <secret token given only to you in your prompt>
 DECISION: APPROVE | REQUEST_REVISION | REJECT
 JUSTIFICATION: why, in your domain only
+FAILURE_SCENARIO: the strongest concrete way this plan could still fail in your domain (required even when you APPROVE)
 EVIDENCE_CLASSIFICATION: VERIFIED_FACT | UNVERIFIED_ASSUMPTION | TECHNICAL_OPINION | RECOMMENDATION | RISK
 EVIDENCE_REF: <file#heading>
 EVIDENCE_QUOTE: "<exact excerpt, copied verbatim from that file>"
@@ -22,3 +24,6 @@ Rules
 - `REQUEST_REVISION` and `REJECT` need at least one open objection with `resolve_when`.
 - In a re-review, restate every earlier objection of yours as `open` or `resolved`.
 - `critical` is for exploitable security problems, unrecoverable data loss, or a plan that cannot work. Do not inflate severity.
+- `ROLE_TOKEN` is secret. Copy it only into your own ballot. Never print it elsewhere. A wrong or missing token makes the ballot invalid.
+- `FAILURE_SCENARIO` is required on every ballot. It forces each reviewer to attack the plan before approving it.
+- An objection that was `resolved` cannot be reopened under the same ID, and a new objection that closely repeats the wording of a resolved one is rejected. Bring new evidence under a new ID.

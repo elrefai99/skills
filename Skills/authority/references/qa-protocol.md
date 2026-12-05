@@ -30,6 +30,8 @@ Unit and regression always. Contract tests wherever an interface or payload cros
 - Error and edge ACs get their own tests, not a happy-path test with extra asserts.
 - The report ends with `Not covered:` listing behavior, paths and risks no test exercised. The President sees this list at G2.
 
+- Optional but recommended: mutation testing on changed files (for example Stryker with the Vitest runner). Report the score, or state `mutation testing: not run` and why. A surviving mutant is a test gap to report.
+
 ## qa-report.md (one section per round)
 ```
 ## Round <n> | <ISO 8601>
